@@ -4,15 +4,7 @@ use wgpu::util::DeviceExt;
 use std::collections::HashSet;
 use winit::keyboard::KeyCode;
 use std::time::Instant;
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-struct Sphere {
-    center: [f32; 3],
-    radius: f32,
-    color: [f32; 3],
-    _padding: f32, // Garante que a struct tenha 32 bytes (múltiplo de 16)
-}
+use rand::Rng;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -20,6 +12,8 @@ struct CameraUniform {
     position: [f32; 4], // Usamos 4 para alinhar (x, y, z, padding)
     direction: [f32; 4], // Direção da câmera (pode ser usada para olhar em direções diferentes)
 }
+
+const GRID_SIZE: u32 = 32;
 
 async fn run() {
 
@@ -68,17 +62,26 @@ async fn run() {
         ..Default::default()
     });
 
-    // --- DADOS DA CENA (ESFERAS) ---
+    // --- DADOS DA CENA ---
 
-    let spheres = [
-        Sphere { center: [0.0, 0.0, 5.0], radius: 1.0, color: [1.0, 0.1, 0.1], _padding: 0.0 },
-        Sphere { center: [2.0, 1.0, 8.0], radius: 1.5, color: [0.1, 1.0, 0.1], _padding: 0.0 },
-        Sphere { center: [-2.0, 0.0, 6.0], radius: 0.8, color: [0.1, 0.1, 1.0], _padding: 0.0 },
-    ];
+    // Criar um mapa de exemplo com blocos aleatórios
+    let mut grid_data = vec![0u32; (GRID_SIZE * GRID_SIZE * GRID_SIZE) as usize];
+    let mut rng = rand::thread_rng();
+    for x in 0..GRID_SIZE {
+        for y in 0..GRID_SIZE {
+            for z in 0..GRID_SIZE {
+                // Gera blocos aleatoriamente (30% de chance de ter um bloco)
+                if rng.gen_bool(0.3) {
+                    grid_data[(z * GRID_SIZE * GRID_SIZE + y * GRID_SIZE + x) as usize] = 1;
+                }
+            }
+        }
+    }
 
-    let sphere_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("Sphere Buffer"),
-        contents: bytemuck::cast_slice(&spheres),
+    // Criar o Buffer de Voxels
+    let voxel_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Voxel Grid Buffer"),
+        contents: bytemuck::cast_slice(&grid_data),
         usage: wgpu::BufferUsages::STORAGE,
     });
 
@@ -130,7 +133,7 @@ async fn run() {
         layout: &compute_bind_group_layout,
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&raytrace_view) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(sphere_buffer.as_entire_buffer_binding()) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(voxel_buffer.as_entire_buffer_binding()) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Buffer(camera_buffer.as_entire_buffer_binding()) },
         ],
         label: None,
@@ -261,7 +264,7 @@ async fn run() {
                             layout: &compute_bind_group_layout,
                             entries: &[
                                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&new_view) },
-                                wgpu::BindGroupEntry { binding: 1, resource: sphere_buffer.as_entire_binding() },
+                                wgpu::BindGroupEntry { binding: 1, resource: voxel_buffer.as_entire_binding() },
                                 wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
                             ],
                             label: None,
