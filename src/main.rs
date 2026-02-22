@@ -4,7 +4,6 @@ use wgpu::util::DeviceExt;
 use std::collections::HashSet;
 use winit::keyboard::KeyCode;
 use std::time::Instant;
-use rand::Rng;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -13,14 +12,25 @@ struct CameraUniform {
     direction: [f32; 4], // Direção da câmera (pode ser usada para olhar em direções diferentes)
 }
 
-const GRID_SIZE: u32 = 32;
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct GridUniform {
+    size_x: u32,
+    size_y: u32,
+    size_z: u32,
+    _padding: u32, // Padding para alinhamento
+}
+
+const GRID_SIZE_X: u32 = 1000;
+const GRID_SIZE_Y: u32 = 50;
+const GRID_SIZE_Z: u32 = 1000;
 
 async fn run() {
 
     let mut keys_pressed = HashSet::new();
     let mut last_frame_time = Instant::now();
 
-    let mut camera_struct = CameraUniform { position: [0.0, 0.0, -5.0, 1.0], direction: [0.0, 0.0, 1.0, 0.0] };
+    let mut camera_struct = CameraUniform { position: [GRID_SIZE_X as f32 / 2.0, GRID_SIZE_Y as f32 + 20.0, GRID_SIZE_Z as f32 / 2.0, 1.0], direction: [0.0, 0.0, 1.0, 0.0] };
 
     let mut yaw: f32 = 0.8;
     let mut pitch: f32 = 0.0;
@@ -64,16 +74,36 @@ async fn run() {
 
     // --- DADOS DA CENA ---
 
-    // Criar um mapa de exemplo com blocos aleatórios
-    let mut grid_data = vec![0u32; (GRID_SIZE * GRID_SIZE * GRID_SIZE) as usize];
-    let mut rng = rand::thread_rng();
-    for x in 0..GRID_SIZE {
-        for y in 0..GRID_SIZE {
-            for z in 0..GRID_SIZE {
-                // Gera blocos aleatoriamente (30% de chance de ter um bloco)
-                if rng.gen_bool(0.3) {
-                    grid_data[(z * GRID_SIZE * GRID_SIZE + y * GRID_SIZE + x) as usize] = 1;
-                }
+    // Carregar a imagem de Perlin noise
+    let perlin_img = image::open("assets/perlin_noise.png")
+        .expect("Failed to load perlin_noise.png")
+        .to_luma8();
+    let (img_width, img_height) = perlin_img.dimensions();
+    println!("Loaded Perlin noise image: {}x{}", img_width, img_height);
+
+    // Criar um mapa baseado na imagem de Perlin noise
+    let mut grid_data = vec![0u8; (GRID_SIZE_X * GRID_SIZE_Y * GRID_SIZE_Z) as usize];
+    
+    for z in 0..GRID_SIZE_Z {
+        for x in 0..GRID_SIZE_X {
+            // Mapear coordenadas da grid para a imagem
+            let img_x = ((x as f32 / GRID_SIZE_X as f32) * img_width as f32) as u32;
+            let img_y = ((z as f32 / GRID_SIZE_Z as f32) * img_height as f32) as u32;
+            let img_x = img_x.min(img_width - 1);
+            let img_y = img_y.min(img_height - 1);
+            
+            // Obter o valor grayscale (0-255)
+            let pixel = perlin_img.get_pixel(img_x, img_y);
+            let brightness = pixel[0] as f32 / 255.0; // Normalizado 0.0-1.0
+            
+            // Calcular a altura baseada no brilho (quanto mais claro, mais alto)
+            let height = (brightness * GRID_SIZE_Y as f32) as u32;
+            let height = height.min(GRID_SIZE_Y - 1);
+            
+            // Preencher os blocos até a altura calculada
+            for y in 0..=height {
+                let index = (z * GRID_SIZE_X * GRID_SIZE_Y + y * GRID_SIZE_X + x) as usize;
+                grid_data[index] = 1;
             }
         }
     }
@@ -90,6 +120,19 @@ async fn run() {
         label: Some("Camera Buffer"),
         contents: bytemuck::cast_slice(&[camera_struct]),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    });
+
+    // --- GRID SIZE UNIFORM BUFFER ---
+    let grid_uniform = GridUniform {
+        size_x: GRID_SIZE_X,
+        size_y: GRID_SIZE_Y,
+        size_z: GRID_SIZE_Z,
+        _padding: 0,
+    };
+    let grid_size_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Grid Size Buffer"),
+        contents: bytemuck::cast_slice(&[grid_uniform]),
+        usage: wgpu::BufferUsages::UNIFORM,
     });
 
     // --- COMPUTE PIPELINE SETUP ---
@@ -127,6 +170,16 @@ async fn run() {
                 },
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
         ],
     });
     let mut compute_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -135,6 +188,7 @@ async fn run() {
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&raytrace_view) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(voxel_buffer.as_entire_buffer_binding()) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Buffer(camera_buffer.as_entire_buffer_binding()) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Buffer(grid_size_buffer.as_entire_buffer_binding()) },
         ],
         label: None,
     });
@@ -266,6 +320,7 @@ async fn run() {
                                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&new_view) },
                                 wgpu::BindGroupEntry { binding: 1, resource: voxel_buffer.as_entire_binding() },
                                 wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
+                                wgpu::BindGroupEntry { binding: 3, resource: grid_size_buffer.as_entire_binding() },
                             ],
                             label: None,
                         });

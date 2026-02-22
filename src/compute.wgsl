@@ -3,26 +3,40 @@ struct Camera {
     direction: vec4<f32>,
 };
 
-@group(0) @binding(0) var output_texture: texture_storage_2d<rgba8unorm, write>;
-@group(0) @binding(1) var<storage, read> grid: array<u32>; // Voxel grid (!=0 = preenchido, 0 = vazio)
-@group(0) @binding(2) var<uniform> camera: Camera;
+struct GridSize {
+    size_x: u32,
+    size_y: u32,
+    size_z: u32,
+};
 
-const GRID_MIN: f32 = 0.0;
-const GRID_MAX: f32 = 32.0; // GRID_SIZE
-const GRID_SIZE: u32 = 32u;
+@group(0) @binding(0) var output_texture: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(1) var<storage, read> grid: array<u32>; // Voxel grid empacotado (4 u8 por u32)
+@group(0) @binding(2) var<uniform> camera: Camera;
+@group(0) @binding(3) var<uniform> grid_size: GridSize;
 
 fn get_voxel(p: vec3<i32>) -> u32 {
-    if (p.x < 0 || p.x >= i32(GRID_SIZE) || 
-        p.y < 0 || p.y >= i32(GRID_SIZE) || 
-        p.z < 0 || p.z >= i32(GRID_SIZE)) {
+    if (p.x < 0 || p.x >= i32(grid_size.size_x) || 
+        p.y < 0 || p.y >= i32(grid_size.size_y) || 
+        p.z < 0 || p.z >= i32(grid_size.size_z)) {
         return 0u;
     }
-    return grid[u32(p.z) * GRID_SIZE * GRID_SIZE + u32(p.y) * GRID_SIZE + u32(p.x)];
+    
+    // Cada u32 contém 4 voxels u8
+    let voxel_index = u32(p.z) * grid_size.size_x * grid_size.size_y + u32(p.y) * grid_size.size_x + u32(p.x);
+    let word_index = voxel_index / 4u;
+    let byte_offset = voxel_index % 4u;
+    let word = grid[word_index];
+    
+    // Extrair o byte correto
+    return (word >> (byte_offset * 8u)) & 0xFFu;
 }
 
 fn intersect_aabb(ray_orig: vec3<f32>, ray_dir: vec3<f32>) -> f32 {
-    let t_min = (vec3<f32>(GRID_MIN) - ray_orig) / ray_dir;
-    let t_max = (vec3<f32>(GRID_MAX) - ray_orig) / ray_dir;
+    let grid_min = vec3<f32>(0.0, 0.0, 0.0);
+    let grid_max = vec3<f32>(f32(grid_size.size_x), f32(grid_size.size_y), f32(grid_size.size_z));
+    
+    let t_min = (grid_min - ray_orig) / ray_dir;
+    let t_max = (grid_max - ray_orig) / ray_dir;
     let t1 = min(t_min, t_max);
     let t2 = max(t_min, t_max);
     let t_near = max(t1.x, max(t1.y, t1.z));
@@ -100,27 +114,24 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         
         // Se sair da grade, para
-        if (map_pos.x < 0 || map_pos.x >= i32(GRID_SIZE) || map_pos.y < 0 || map_pos.y >= i32(GRID_SIZE) || map_pos.z < 0 || map_pos.z >= i32(GRID_SIZE)) {
+        if (map_pos.x < 0 || map_pos.x >= i32(grid_size.size_x) || 
+            map_pos.y < 0 || map_pos.y >= i32(grid_size.size_y) || 
+            map_pos.z < 0 || map_pos.z >= i32(grid_size.size_z)) {
             break;
         }
     }
 
     // --- Shading ---
+    var color = vec3<f32>(0.05, 0.05, 0.1); // Background
     if (hit) {
-        var n: vec3<f32>;
-        if (side == 0) {
-            n = vec3<f32>(f32(-step_dir.x), 0.0, 0.0);
-        } else if (side == 1) {
-            n = vec3<f32>(0.0, f32(-step_dir.y), 0.0);
-        } else {
-            n = vec3<f32>(0.0, 0.0, f32(-step_dir.z));
-        }
+        if (side == 0) { color = vec3<f32>(0.8, 0.2, 0.2); }
+        if (side == 1) { color = vec3<f32>(0.2, 0.8, 0.2); }
+        if (side == 2) { color = vec3<f32>(0.2, 0.2, 0.8); }
         
-        let light_dir = normalize(vec3<f32>(0.5, 1.0, 0.3));
-        let diff = max(dot(n, light_dir), 0.2);
-        
-        textureStore(output_texture, id.xy, vec4<f32>(vec3<f32>(0.7, 0.6, 0.5) * diff, 1.0));
-    } else {
-        textureStore(output_texture, id.xy, vec4<f32>(0.05, 0.05, 0.1, 1.0));
+        // Simular profundidade básica
+        let dist = min(t_max.x, min(t_max.y, t_max.z));
+        color = color * (1.0 / (1.0 + dist * 0.05));
     }
+
+    textureStore(output_texture, id.xy, vec4<f32>(color, 1.0));
 }
