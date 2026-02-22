@@ -21,16 +21,17 @@ struct GridUniform {
     _padding: u32, // Padding para alinhamento
 }
 
-const GRID_SIZE_X: u32 = 1000;
-const GRID_SIZE_Y: u32 = 50;
-const GRID_SIZE_Z: u32 = 1000;
+const GRID_SIZE_X: u32 = 512*8/8;
+const GRID_SIZE_Y: u32 = 162;
+const GRID_SIZE_Z: u32 = 512*8/8;
 
 async fn run() {
 
     let mut keys_pressed = HashSet::new();
     let mut last_frame_time = Instant::now();
+    let mut is_fullscreen = false;
 
-    let mut camera_struct = CameraUniform { position: [GRID_SIZE_X as f32 / 2.0, GRID_SIZE_Y as f32 + 20.0, GRID_SIZE_Z as f32 / 2.0, 1.0], direction: [0.0, 0.0, 1.0, 0.0] };
+    let mut camera_struct = CameraUniform { position: [GRID_SIZE_X as f32 / 2.0, GRID_SIZE_Y as f32 + 2.0*8.0, GRID_SIZE_Z as f32 / 2.0, 1.0], direction: [0.0, 0.0, 1.0, 0.0] };
 
     let mut yaw: f32 = 0.8;
     let mut pitch: f32 = 0.0;
@@ -284,6 +285,16 @@ async fn run() {
                     if let winit::keyboard::PhysicalKey::Code(code) = event.physical_key {
                         if event.state == ElementState::Pressed {
                             keys_pressed.insert(code);
+                            
+                            // Alternar tela cheia com F
+                            if code == KeyCode::KeyF {
+                                is_fullscreen = !is_fullscreen;
+                                if is_fullscreen {
+                                    window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+                                } else {
+                                    window.set_fullscreen(None);
+                                }
+                            }
                         } else {
                             keys_pressed.remove(&code);
                         }
@@ -396,7 +407,7 @@ async fn run() {
                 let forward = [camera_struct.direction[0], 0.0, camera_struct.direction[2]];
                 let right = [-forward[2], 0.0, forward[0]];
 
-                let speed = 5.0;
+                let speed = 50.0;
                 let mut moved = false;
 
                 if keys_pressed.contains(&KeyCode::KeyW) {

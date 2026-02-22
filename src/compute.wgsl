@@ -83,7 +83,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     var hit = false;
     var side = 0;
 
-    for (var i = 0; i < 128; i++) {
+    for (var i = 0; i < i32(grid_size.size_x)*2; i++) {
         let voxel = get_voxel(map_pos);
         if (voxel > 0u) {
             hit = true;
