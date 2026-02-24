@@ -4,6 +4,7 @@ use wgpu::util::DeviceExt;
 use std::collections::HashSet;
 use winit::keyboard::KeyCode;
 use std::time::Instant;
+mod octree;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -84,7 +85,7 @@ async fn run() {
 
     // Criar um mapa baseado na imagem de Perlin noise
     let mut grid_data = vec![0u8; (GRID_SIZE_X * GRID_SIZE_Y * GRID_SIZE_Z) as usize];
-    
+
     for z in 0..GRID_SIZE_Z {
         for x in 0..GRID_SIZE_X {
             // Mapear coordenadas da grid para a imagem
@@ -109,10 +110,17 @@ async fn run() {
         }
     }
 
-    // Criar o Buffer de Voxels
-    let voxel_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("Voxel Grid Buffer"),
-        contents: bytemuck::cast_slice(&grid_data),
+    let (octree_data, root_size) = octree::build_octree(
+        &grid_data, 
+        GRID_SIZE_X as usize, 
+        GRID_SIZE_Y as usize, 
+        GRID_SIZE_Z as usize
+    );
+
+    // Criar o Buffer de Octree
+    let octree_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Octree Buffer"),
+        contents: bytemuck::cast_slice(&octree_data),
         usage: wgpu::BufferUsages::STORAGE,
     });
 
@@ -125,9 +133,9 @@ async fn run() {
 
     // --- GRID SIZE UNIFORM BUFFER ---
     let grid_uniform = GridUniform {
-        size_x: GRID_SIZE_X,
-        size_y: GRID_SIZE_Y,
-        size_z: GRID_SIZE_Z,
+        size_x: root_size,
+        size_y: root_size,
+        size_z: root_size,
         _padding: 0,
     };
     let grid_size_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -187,7 +195,7 @@ async fn run() {
         layout: &compute_bind_group_layout,
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&raytrace_view) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(voxel_buffer.as_entire_buffer_binding()) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(octree_buffer.as_entire_buffer_binding()) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Buffer(camera_buffer.as_entire_buffer_binding()) },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Buffer(grid_size_buffer.as_entire_buffer_binding()) },
         ],
@@ -329,7 +337,7 @@ async fn run() {
                             layout: &compute_bind_group_layout,
                             entries: &[
                                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&new_view) },
-                                wgpu::BindGroupEntry { binding: 1, resource: voxel_buffer.as_entire_binding() },
+                                wgpu::BindGroupEntry { binding: 1, resource: octree_buffer.as_entire_binding() },
                                 wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
                                 wgpu::BindGroupEntry { binding: 3, resource: grid_size_buffer.as_entire_binding() },
                             ],
