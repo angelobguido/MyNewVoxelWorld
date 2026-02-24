@@ -60,7 +60,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let p = ray_origin + ray_dir * t;
         
         // Pequeno avanço para não prender na parede de cubos vizinhos
-        let sample_p = p + ray_dir * 0.0001; 
+        let sample_p = p + ray_dir * 0.01; 
 
         var node_idx = 0u;
         var node_pos = vec3<f32>(0.0);
@@ -116,7 +116,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let t_max_vec = max(t1, t2);
         
         let dist_to_exit = min(t_max_vec.x, min(t_max_vec.y, t_max_vec.z));
-        t = dist_to_exit;
+        t = max(t + 0.01, dist_to_exit);
     }
 
     if (hit) {

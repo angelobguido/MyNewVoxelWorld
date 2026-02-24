@@ -22,9 +22,9 @@ struct GridUniform {
     _padding: u32, // Padding para alinhamento
 }
 
-const GRID_SIZE_X: u32 = 512*8/8;
-const GRID_SIZE_Y: u32 = 162;
-const GRID_SIZE_Z: u32 = 512*8/8;
+const GRID_SIZE_X: u32 = 512*2;
+const GRID_SIZE_Y: u32 = 128;
+const GRID_SIZE_Z: u32 = 512*2;
 
 async fn run() {
 
